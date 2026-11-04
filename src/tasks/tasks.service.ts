@@ -348,6 +348,7 @@ export class TasksService {
 
       client: task.client
         ? {
+            id: task.client.id,
             organization: task.client.organization,
           }
         : null,

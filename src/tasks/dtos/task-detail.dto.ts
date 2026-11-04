@@ -9,6 +9,7 @@ export class TaskDetailDto {
   priority: TaskPriority;
 
   client: {
+    id: number;
     organization: string;
   } | null;
 

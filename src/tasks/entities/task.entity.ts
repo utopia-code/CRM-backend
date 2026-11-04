@@ -6,6 +6,7 @@ import {
   CreateDateColumn,
   Entity,
   Index,
+  JoinColumn,
   ManyToOne,
   OneToMany,
   OneToOne,
@@ -51,6 +52,7 @@ export class Task {
     onDelete: 'SET NULL',
     nullable: true,
   })
+  @JoinColumn({ name: 'clientId' })
   client?: Client | null;
 
   @OneToOne(() => ScheduleEntry, (scheduleEntry) => scheduleEntry.task)
