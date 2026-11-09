@@ -6,3 +6,8 @@ export class ClientProposalDto extends InteractionDto {
   proposalStatus: ProposalStatus;
   show: string | null;
 }
+
+export class ClientProposalsResponseDto {
+  organization: string;
+  proposals: ClientProposalDto[];
+}

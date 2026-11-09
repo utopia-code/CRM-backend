@@ -10,13 +10,16 @@ import { ScheduleEntry } from 'src/schedule/entities/schedule-entry.entity';
 import { ScheduleType } from 'src/schedule/enums/schedule-type.enum';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { CampaignClient } from '../campaigns/entities/campaign-client.entity';
-import { ClientProposalDto } from './dtos/client-proposal.dto';
+import { ClientProposalsResponseDto } from './dtos/client-proposal.dto';
 import { CreateCampaignInteractionDto } from './dtos/create-campaign-interaction.dto';
 import { CreateInteractionDto } from './dtos/create-interaction.dto';
 import { CreateProposalInteractionDto } from './dtos/create-proposal-interaction.dto';
 import { InteractionCampaignDto } from './dtos/interaction-campaign.dto';
 import { InteractionProposalDto } from './dtos/interaction-proposal.dto';
-import { InteractionDto } from './dtos/interaction.dto';
+import {
+  ClientInteractionsResponseDto,
+  InteractionDto,
+} from './dtos/interaction.dto';
 import { RecentInteractionDto } from './dtos/recent-interaction.dto';
 import { UpdateCampaignInteractionDto } from './dtos/update-campaign-interaction.dto';
 import { UpdateInteractionDto } from './dtos/update-interaction.dto';
@@ -190,12 +193,15 @@ export class InteractionsService {
     };
   }
 
-  async findClientInteractions(clientId: number): Promise<InteractionDto[]> {
+  async findClientInteractions(
+    clientId: number,
+  ): Promise<ClientInteractionsResponseDto> {
     const rows = await this.interactionRepo
       .createQueryBuilder('interaction')
       .innerJoin('interaction.scheduleEntry', 'schedule')
       .innerJoin('interaction.client', 'client')
-      .select('interaction.id', 'id')
+      .select('client.organization', 'organization')
+      .addSelect('interaction.id', 'id')
       .addSelect('interaction.type', 'type')
       .addSelect('interaction.category', 'category')
       .addSelect('interaction.subject', 'subject')
@@ -213,24 +219,30 @@ export class InteractionsService {
       .addOrderBy('interaction.id', 'DESC')
       .getRawMany();
 
-    return rows.map((row) => ({
-      id: Number(row.id),
-      type: row.type,
-      category: row.category,
-      subject: row.subject,
-      startDate: new Date(row.startDate),
-      notes: row.notes ?? null,
-      duration: row.duration == null ? null : Number(row.duration),
-    }));
+    return {
+      organization: rows[0]?.organization ?? '',
+      interactions: rows.map((row) => ({
+        id: Number(row.id),
+        type: row.type,
+        category: row.category,
+        subject: row.subject,
+        startDate: new Date(row.startDate),
+        notes: row.notes ?? null,
+        duration: row.duration == null ? null : Number(row.duration),
+      })),
+    };
   }
 
-  async findClientProposals(clientId: number): Promise<ClientProposalDto[]> {
+  async findClientProposals(
+    clientId: number,
+  ): Promise<ClientProposalsResponseDto> {
     const rows = await this.interactionRepo
       .createQueryBuilder('interaction')
       .innerJoin('interaction.scheduleEntry', 'schedule')
       .innerJoin('interaction.client', 'client')
       .leftJoin('interaction.show', 'show')
-      .select('interaction.id', 'id')
+      .select('client.organization', 'organization')
+      .addSelect('interaction.id', 'id')
       .addSelect('interaction.type', 'type')
       .addSelect('interaction.category', 'category')
       .addSelect('interaction.subject', 'subject')
@@ -248,18 +260,21 @@ export class InteractionsService {
       .addOrderBy('interaction.id', 'DESC')
       .getRawMany();
 
-    return rows.map((row) => ({
-      id: Number(row.id),
-      type: row.type,
-      category: row.category,
-      subject: row.subject,
-      notes: row.notes ?? null,
-      duration: row.duration == null ? null : Number(row.duration),
-      amount: row.amount == null ? null : Number(row.amount),
-      proposalStatus: row.proposalStatus,
-      show: row.show ?? null,
-      startDate: new Date(row.startDate),
-    }));
+    return {
+      organization: rows[0]?.organization ?? '',
+      proposals: rows.map((row) => ({
+        id: Number(row.id),
+        type: row.type,
+        category: row.category,
+        subject: row.subject,
+        notes: row.notes ?? null,
+        duration: row.duration == null ? null : Number(row.duration),
+        amount: row.amount == null ? null : Number(row.amount),
+        proposalStatus: row.proposalStatus,
+        show: row.show ?? null,
+        startDate: new Date(row.startDate),
+      })),
+    };
   }
 
   private async findClientOrFail(

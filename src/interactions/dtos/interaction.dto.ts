@@ -10,3 +10,8 @@ export class InteractionDto {
   startDate: Date;
   duration: number | null;
 }
+
+export class ClientInteractionsResponseDto {
+  organization: string;
+  interactions: InteractionDto[];
+}
