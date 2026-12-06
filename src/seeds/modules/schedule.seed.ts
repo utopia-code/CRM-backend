@@ -114,11 +114,16 @@ export async function seedSchedule(
   for (const campaign of campaigns) {
     const startDate = faker.date.soon({ days: 60 });
 
+    const endDate = faker.date.soon({
+      days: 30,
+      refDate: startDate,
+    });
+
     const schedule = repo.create({
       type: ScheduleType.CAMPAIGN,
       title: campaign.name,
       startDate,
-      endDate: null,
+      endDate,
       reminderDate: null,
       reminderStatus: ReminderStatus.COMPLETED,
       campaign,

@@ -5,6 +5,9 @@ export class CampaignListDto {
   name: string;
   status: CampaignStatus;
 
+  startDate: Date | null;
+  endDate: Date | null;
+
   summary: {
     clients: number;
     interactions: number;

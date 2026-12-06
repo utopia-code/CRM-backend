@@ -127,16 +127,19 @@ export class CampaignsService {
   async findCampaignList(): Promise<CampaignListDto[]> {
     const campaigns = await this.campaignRepo
       .createQueryBuilder('campaign')
+      .leftJoin('campaign.scheduleEntry', 'scheduleEntry')
       .select('campaign.id', 'id')
       .addSelect('campaign.name', 'name')
       .addSelect('campaign.status', 'status')
+      .addSelect('scheduleEntry.startDate', 'startDate')
+      .addSelect('scheduleEntry.endDate', 'endDate')
       .addSelect(
         (subQuery) =>
           subQuery
             .select('COUNT(*)')
             .from(CampaignClient, 'cc')
             .where('cc.campaign_id = campaign.id'),
-        'clientesCount',
+        'clientsCount',
       )
       .addSelect(
         (subQuery) =>
@@ -150,9 +153,11 @@ export class CampaignsService {
       .getRawMany();
 
     return campaigns.map((campaign) => ({
-      id: campaign.id,
+      id: Number(campaign.id),
       name: campaign.name,
       status: campaign.status,
+      startDate: campaign.startDate ?? null,
+      endDate: campaign.endDate ?? null,
       summary: {
         clients: Number(campaign.clientsCount),
         interactions: Number(campaign.interactionsCount),
@@ -306,7 +311,10 @@ export class CampaignsService {
     const interactions = await this.campaignRepo.manager
       .createQueryBuilder(Interaction, 'interaction')
       .innerJoin('interaction.campaignClient', 'cc')
+      .leftJoinAndSelect('interaction.scheduleEntry', 'scheduleEntry')
       .where('cc.campaign_id = :id', { id })
+      .orderBy('scheduleEntry.startDate', 'DESC')
+      .addOrderBy('interaction.id', 'DESC')
       .getMany();
 
     const interactionsByCampaignClient = new Map<number, Interaction[]>();
@@ -341,7 +349,7 @@ export class CampaignsService {
           percentage,
           phoneInteractions: Number(reachRaw.phoneInteractions),
           emailInteractions: Number(reachRaw.emailInteractions),
-          meetingInteractions: Number(reachRaw.meetingsInteractions),
+          meetingInteractions: Number(reachRaw.meetingInteractions),
         },
         results,
       },
@@ -363,6 +371,10 @@ export class CampaignsService {
           (interaction) => ({
             id: interaction.id,
             type: interaction.type,
+            subject: interaction.subject,
+            notes: interaction.notes,
+            duration: interaction.duration,
+            startDate: interaction.scheduleEntry?.startDate ?? null,
             campaignResult: interaction.campaignResult,
           }),
         ),
@@ -370,6 +382,7 @@ export class CampaignsService {
     };
   }
 
+  // = findCampaignDetail but with relations. with SQL queries is better
   async findCampaignDetailWithRelations(
     id: number,
   ): Promise<CampaignDetailDto> {
@@ -437,7 +450,7 @@ export class CampaignsService {
         WHEN interaction.type = :meeting
         THEN interaction.id
       END)`,
-        'meetingsInteractions',
+        'meetingInteractions',
       )
       .from(CampaignClient, 'cc')
       .leftJoin('cc.interactions', 'interaction')
@@ -532,7 +545,7 @@ export class CampaignsService {
           percentage,
           phoneInteractions: Number(reachRaw.phoneInteractions),
           emailInteractions: Number(reachRaw.emailInteractions),
-          meetingInteractions: Number(reachRaw.visitInteractions),
+          meetingInteractions: Number(reachRaw.meetingInteractions),
         },
         results,
       },
@@ -553,6 +566,10 @@ export class CampaignsService {
         interactions: cc.interactions.map((interaction) => ({
           id: interaction.id,
           type: interaction.type,
+          subject: interaction.subject,
+          notes: interaction.notes,
+          duration: interaction.duration,
+          startDate: interaction.scheduleEntry?.startDate ?? null,
           campaignResult: interaction.campaignResult,
         })),
       })),

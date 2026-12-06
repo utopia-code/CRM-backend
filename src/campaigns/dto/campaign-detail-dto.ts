@@ -13,6 +13,10 @@ export class CampaignContactDto {
 export class CampaignInteractionDto {
   id: number;
   type: InteractionType;
+  subject: string;
+  notes: string | null;
+  duration: number | null;
+  startDate: Date | null;
   campaignResult: CampaignResult;
 }
 
