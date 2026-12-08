@@ -1,8 +1,8 @@
-import { Type } from 'class-transformer';
-import { IsInt } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsInt } from 'class-validator';
 
-export class AddCampaignClientDto {
-  @IsInt()
-  @Type(() => Number)
-  clientId: number;
+export class AddCampaignClientsDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsInt({ each: true })
+  clientIds: number[];
 }

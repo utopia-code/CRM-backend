@@ -29,6 +29,7 @@ import {
   WeeklyInteractionSummaryDto,
 } from './dtos/weekly-interaction-summary.dto';
 import { Interaction } from './entities/interaction.entity';
+import { CampaignResult } from './enums/campaign-result';
 import { InteractionCategory } from './enums/interaction-category.enum';
 
 @Injectable()
@@ -346,54 +347,54 @@ export class InteractionsService {
     dto: CreateCampaignInteractionDto,
   ): Promise<InteractionCampaignDto> {
     return this.dataSource.transaction(async (manager) => {
-      const client = await this.findClientOrFail(manager, dto.clientId);
-
       const campaignClient = await manager
         .getRepository(CampaignClient)
         .findOne({
           where: { id: dto.campaignClientId },
-          relations: { client: true },
+          relations: {
+            client: true,
+          },
         });
 
       if (!campaignClient) {
         throw new NotFoundException('Campaign client not found');
       }
 
-      if (campaignClient.client.id !== client.id) {
+      if (campaignClient.client.id !== dto.clientId) {
         throw new BadRequestException(
           'Campaign client does not belong to the specified client',
         );
       }
 
       const interaction = manager.create(Interaction, {
-        client,
+        client: campaignClient.client,
         campaignClient,
         type: dto.type,
         category: InteractionCategory.CAMPAIGN,
         subject: dto.subject,
         notes: dto.notes ?? null,
         duration: dto.duration ?? null,
-        campaignResult: dto.campaignResult,
+        campaignResult: dto.campaignResult ?? CampaignResult.PENDING,
       });
 
-      const savedCampaign = await manager.save(Interaction, interaction);
+      const savedInteraction = await manager.save(Interaction, interaction);
 
       const schedule = await this.createInteractionSchedule(
         manager,
-        savedCampaign,
+        savedInteraction,
         dto.startDate,
         ScheduleType.CAMPAIGN,
       );
 
       return {
-        id: savedCampaign.id,
-        type: savedCampaign.type,
-        category: savedCampaign.category,
-        subject: savedCampaign.subject,
-        notes: savedCampaign.notes ?? null,
-        duration: savedCampaign.duration ?? null,
+        id: savedInteraction.id,
+        type: savedInteraction.type,
+        category: savedInteraction.category,
+        subject: savedInteraction.subject,
+        notes: savedInteraction.notes ?? null,
+        duration: savedInteraction.duration ?? null,
         startDate: schedule.startDate,
-        campaignResult: savedCampaign.campaignResult,
+        campaignResult: savedInteraction.campaignResult,
         campaignClientId: campaignClient.id,
       };
     });

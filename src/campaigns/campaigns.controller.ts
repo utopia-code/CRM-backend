@@ -9,7 +9,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { CampaignsService } from './campaigns.service';
-import { AddCampaignClientDto } from './dto/add-campaign-client-dto';
+import { AddCampaignClientsDto } from './dto/add-campaign-client-dto';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { UpdateCampaignDto } from './dto/update-campaign.dto';
 
@@ -25,9 +25,9 @@ export class CampaignsController {
   @Post(':id/clients')
   addClientCampaign(
     @Param('id', ParseIntPipe) id: number,
-    @Body() dto: AddCampaignClientDto,
+    @Body() dto: AddCampaignClientsDto,
   ) {
-    return this.campaignsService.addClientCampaign(id, dto.clientId);
+    return this.campaignsService.addCampaignClients(id, dto.clientIds);
   }
 
   @Get()

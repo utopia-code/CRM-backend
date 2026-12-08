@@ -183,7 +183,7 @@ export class ClientService {
         meeting: InteractionType.MEETING,
         proposal: InteractionCategory.PROPOSAL,
       })
-      .where('interaction.clientId = :id', { id })
+      .where('interaction.client_id = :id', { id })
       .getRawOne();
 
     const tasks = await this.tasksRepo

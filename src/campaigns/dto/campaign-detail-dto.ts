@@ -26,6 +26,10 @@ export class CampaignClientDetailDto {
   organization: string;
   contacts: CampaignContactDto[];
   interactions: CampaignInteractionDto[];
+
+  campaignInteractionsCount: number;
+  totalInteractionsCount: number;
+  pendingTasksCount: number;
 }
 
 export class CampaignDetailDto {
@@ -43,10 +47,6 @@ export class CampaignDetailDto {
       email: number;
       meeting: number;
       percentage: number;
-
-      phoneInteractions: number;
-      emailInteractions: number;
-      meetingInteractions: number;
     };
     results: {
       positive: number;

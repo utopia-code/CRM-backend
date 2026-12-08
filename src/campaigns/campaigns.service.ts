@@ -1,17 +1,16 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CampaignClient } from 'src/campaigns/entities/campaign-client.entity';
 import { Client } from 'src/client/entities/client.entity';
 import { Interaction } from 'src/interactions/entities/interaction.entity';
 import { CampaignResult } from 'src/interactions/enums/campaign-result';
+import { InteractionCategory } from 'src/interactions/enums/interaction-category.enum';
 import { InteractionType } from 'src/interactions/enums/interaction-type.enum';
 import { ScheduleEntry } from 'src/schedule/entities/schedule-entry.entity';
 import { ScheduleType } from 'src/schedule/enums/schedule-type.enum';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { Task } from 'src/tasks/entities/task.entity';
+import { TaskStatus } from 'src/tasks/enums/task-status.enum';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { CampaignDetailDto } from './dto/campaign-detail-dto';
 import { CampaignListDto } from './dto/campaign-list-dto';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
@@ -173,55 +172,49 @@ export class CampaignsService {
       },
     });
 
-    const reachRaw = await this.campaignRepo.manager
+    const manager = this.campaignRepo.manager;
+
+    // --------------------------------------------------
+    // 1. Reach statistics
+    // --------------------------------------------------
+
+    const reachRaw = await manager
       .createQueryBuilder()
-      .select('COUNT(DISTINCT cc.client_id)', 'totalClients')
+      .select('COUNT(DISTINCT cc.id)', 'totalClients')
       .addSelect(
         `COUNT(DISTINCT CASE
-        WHEN interaction.id IS NOT NULL THEN cc.client_id
+        WHEN interaction.id IS NOT NULL THEN cc.id
       END)`,
-        'total',
-      )
-      .addSelect(
-        `COUNT(DISTINCT CASE
-        WHEN interaction.type = :call THEN cc.client_id
-      END)`,
-        'phone',
-      )
-      .addSelect(
-        `COUNT(DISTINCT CASE
-        WHEN interaction.type = :email THEN cc.client_id
-      END)`,
-        'email',
-      )
-      .addSelect(
-        `COUNT(DISTINCT CASE
-        WHEN interaction.type = :meeting THEN cc.client_id
-      END)`,
-        'meeting',
+        'contacted',
       )
       .addSelect(
         `COUNT(CASE
         WHEN interaction.type = :call THEN interaction.id
       END)`,
-        'phoneInteractions',
+        'phone',
       )
       .addSelect(
         `COUNT(CASE
         WHEN interaction.type = :email THEN interaction.id
       END)`,
-        'emailInteractions',
+        'email',
       )
       .addSelect(
         `COUNT(CASE
         WHEN interaction.type = :meeting THEN interaction.id
       END)`,
-        'meetingInteractions',
+        'meeting',
       )
       .from(CampaignClient, 'cc')
-      .leftJoin('cc.interactions', 'interaction')
+      .leftJoin(
+        'cc.interactions',
+        'interaction',
+        'interaction.category = :category',
+      )
       .where('cc.campaign_id = :id', { id })
       .setParameters({
+        id,
+        category: InteractionCategory.CAMPAIGN,
         call: InteractionType.CALL,
         email: InteractionType.EMAIL,
         meeting: InteractionType.MEETING,
@@ -229,26 +222,43 @@ export class CampaignsService {
       .getRawOne();
 
     const totalClients = Number(reachRaw.totalClients);
-    const contactedClients = Number(reachRaw.total);
+    const contactedClients = Number(reachRaw.contacted);
 
     const percentage =
       totalClients > 0
         ? Math.round((contactedClients / totalClients) * 100)
         : 0;
 
-    const latestInteractionQuery = this.campaignRepo.manager
+    const reach = {
+      total: contactedClients,
+      phone: Number(reachRaw.phone),
+      email: Number(reachRaw.email),
+      meeting: Number(reachRaw.meeting),
+      percentage,
+    };
+
+    // --------------------------------------------------
+    // 2. Campaign last interaction per client
+    // --------------------------------------------------
+
+    const latestInteractionQuery = manager
       .createQueryBuilder()
       .subQuery()
       .select('latest.id')
       .from(Interaction, 'latest')
-      .innerJoin('latest.scheduleEntry', 'latestSchedule')
+      .leftJoin('latest.scheduleEntry', 'latestSchedule')
       .where('latest.campaign_client_id = cc.id')
-      .orderBy('latestSchedule.startDate', 'DESC')
+      .andWhere('latest.category = :category')
+      .orderBy('latestSchedule.startDate', 'DESC', 'NULLS LAST')
       .addOrderBy('latest.id', 'DESC')
       .limit(1)
       .getQuery();
 
-    const resultsRaw = await this.campaignRepo.manager
+    // --------------------------------------------------
+    // 3. Campaign results
+    // --------------------------------------------------
+
+    const resultsRaw = await manager
       .createQueryBuilder()
       .select(
         `COUNT(*) FILTER (
@@ -270,7 +280,8 @@ export class CampaignsService {
       )
       .addSelect(
         `COUNT(*) FILTER (
-        WHERE latestInteraction.campaignResult = :notContacted
+        WHERE latestInteraction.id IS NULL
+        OR latestInteraction.campaignResult = :notContacted
       )`,
         'notContacted',
       )
@@ -280,9 +291,10 @@ export class CampaignsService {
         'latestInteraction',
         `latestInteraction.id = (${latestInteractionQuery})`,
       )
-      .where('cc.campaign_id = :id', { id })
+      .where('cc.campaign_id = :id')
       .setParameters({
         id,
+        category: InteractionCategory.CAMPAIGN,
         positive: CampaignResult.POSITIVE,
         pending: CampaignResult.PENDING,
         negative: CampaignResult.NEGATIVE,
@@ -295,24 +307,38 @@ export class CampaignsService {
       pending: Number(resultsRaw.pending),
       negative: Number(resultsRaw.negative),
       notContacted: Number(resultsRaw.notContacted),
+
       positivePercentage:
         contactedClients > 0
           ? Math.round((Number(resultsRaw.positive) / contactedClients) * 100)
           : 0,
     };
 
-    const campaignClients = await this.campaignRepo.manager
+    // --------------------------------------------------
+    // 4. Campaign clients
+    // --------------------------------------------------
+
+    const campaignClients = await manager
       .createQueryBuilder(CampaignClient, 'cc')
       .innerJoinAndSelect('cc.client', 'client')
       .leftJoinAndSelect('client.contacts', 'contact')
       .where('cc.campaign_id = :id', { id })
+      .orderBy('cc.id', 'ASC')
+      .addOrderBy('contact.id', 'ASC')
       .getMany();
 
-    const interactions = await this.campaignRepo.manager
+    // --------------------------------------------------
+    // 5. Campaign interactions
+    // --------------------------------------------------
+
+    const interactions = await manager
       .createQueryBuilder(Interaction, 'interaction')
-      .innerJoin('interaction.campaignClient', 'cc')
+      .innerJoinAndSelect('interaction.campaignClient', 'cc')
       .leftJoinAndSelect('interaction.scheduleEntry', 'scheduleEntry')
       .where('cc.campaign_id = :id', { id })
+      .andWhere('interaction.category = :category', {
+        category: InteractionCategory.CAMPAIGN,
+      })
       .orderBy('scheduleEntry.startDate', 'DESC')
       .addOrderBy('interaction.id', 'DESC')
       .getMany();
@@ -329,9 +355,74 @@ export class CampaignsService {
       const current = interactionsByCampaignClient.get(campaignClientId) ?? [];
 
       current.push(interaction);
+
       interactionsByCampaignClient.set(campaignClientId, current);
     }
 
+    // --------------------------------------------------
+    // 6. Individual clients statistics
+    // --------------------------------------------------
+
+    const clientIds = campaignClients.map((cc) => cc.client.id);
+
+    const interactionCounts = clientIds.length
+      ? await manager
+          .createQueryBuilder(Interaction, 'interaction')
+          .innerJoin('interaction.client', 'client')
+          .select('client.id', 'clientId')
+          .addSelect('COUNT(interaction.id)', 'total')
+          .addSelect(
+            `COUNT(*) FILTER (
+          WHERE interaction.category = :category
+        )`,
+            'campaign',
+          )
+          .where('client.id IN (:...clientIds)', { clientIds })
+          .setParameter('category', InteractionCategory.CAMPAIGN)
+          .groupBy('client.id')
+          .getRawMany()
+      : [];
+
+    const interactionCountsMap = new Map<
+      number,
+      { total: number; campaign: number }
+    >();
+
+    for (const row of interactionCounts) {
+      interactionCountsMap.set(Number(row.clientId), {
+        total: Number(row.total),
+        campaign: Number(row.campaign),
+      });
+    }
+
+    // --------------------------------------------------
+    // 7. Pending Tasks
+    // --------------------------------------------------
+
+    const pendingTasks = clientIds.length
+      ? await manager
+          .createQueryBuilder(Task, 'task')
+          .innerJoin('task.client', 'client')
+          .select('client.id', 'clientId')
+          .addSelect('COUNT(task.id)', 'total')
+          .where('client.id IN (:...clientIds)', { clientIds })
+          .andWhere('task.status != :doneStatus', {
+            doneStatus: TaskStatus.DONE,
+          })
+          .groupBy('client.id')
+          .getRawMany()
+      : [];
+
+    const pendingTasksMap = new Map<number, number>();
+
+    for (const row of pendingTasks) {
+      pendingTasksMap.set(Number(row.clientId), Number(row.total));
+    }
+
+    // --------------------------------------------------
+    // 8. Response
+    // --------------------------------------------------
+
     return {
       id: campaign.id,
       name: campaign.name,
@@ -341,273 +432,103 @@ export class CampaignsService {
       endDate: campaign.scheduleEntry?.endDate ?? null,
 
       summary: {
-        reach: {
-          total: contactedClients,
-          phone: Number(reachRaw.phone),
-          email: Number(reachRaw.email),
-          meeting: Number(reachRaw.meeting),
-          percentage,
-          phoneInteractions: Number(reachRaw.phoneInteractions),
-          emailInteractions: Number(reachRaw.emailInteractions),
-          meetingInteractions: Number(reachRaw.meetingInteractions),
-        },
+        reach,
         results,
       },
 
-      clients: campaignClients.map((cc) => ({
-        id: cc.id,
-        clientId: cc.client.id,
-        organization: cc.client.organization,
+      clients: campaignClients.map((cc) => {
+        const clientId = cc.client.id;
 
-        contacts: cc.client.contacts.map((contact) => ({
-          id: contact.id,
-          name: contact.name,
-          role: contact.role,
-          telephone: contact.telephone,
-          email: contact.email,
-        })),
+        const clientCounts = interactionCountsMap.get(clientId);
 
-        interactions: (interactionsByCampaignClient.get(cc.id) ?? []).map(
-          (interaction) => ({
+        const clientInteractions =
+          interactionsByCampaignClient.get(cc.id) ?? [];
+
+        return {
+          id: cc.id,
+          clientId,
+          organization: cc.client.organization,
+
+          contacts: cc.client.contacts.slice(0, 1).map((contact) => ({
+            id: contact.id,
+            name: contact.name,
+            role: contact.role,
+            telephone: contact.telephone,
+            email: contact.email,
+          })),
+
+          interactions: clientInteractions.map((interaction) => ({
             id: interaction.id,
             type: interaction.type,
             subject: interaction.subject,
-            notes: interaction.notes,
-            duration: interaction.duration,
+            notes: interaction.notes ?? null,
+            duration: interaction.duration ?? null,
             startDate: interaction.scheduleEntry?.startDate ?? null,
-            campaignResult: interaction.campaignResult,
-          }),
-        ),
-      })),
+            campaignResult:
+              interaction.campaignResult ?? CampaignResult.NOT_CONTACTED,
+          })),
+
+          campaignInteractionsCount: clientCounts?.campaign ?? 0,
+          totalInteractionsCount: clientCounts?.total ?? 0,
+          pendingTasksCount: pendingTasksMap.get(clientId) ?? 0,
+        };
+      }),
     };
   }
 
-  // = findCampaignDetail but with relations. with SQL queries is better
-  async findCampaignDetailWithRelations(
-    id: number,
-  ): Promise<CampaignDetailDto> {
-    const campaign = await this.campaignRepo.findOneOrFail({
-      where: { id },
-      relations: {
-        scheduleEntry: true,
-        campaignClients: {
-          client: {
-            contacts: true,
-          },
-          interactions: true,
-        },
-      },
-    });
-
-    const totalClients = campaign.campaignClients.length;
-
-    const reachRaw = await this.campaignRepo.manager
-      .createQueryBuilder()
-      .select(
-        `COUNT(DISTINCT CASE
-        WHEN interaction.id IS NOT NULL
-        THEN cc.client_id
-      END)`,
-        'total',
-      )
-      .addSelect(
-        `COUNT(DISTINCT CASE
-        WHEN interaction.type = :call
-        THEN cc.client_id
-      END)`,
-        'phone',
-      )
-      .addSelect(
-        `COUNT(DISTINCT CASE
-        WHEN interaction.type = :email
-        THEN cc.client_id
-      END)`,
-        'email',
-      )
-      .addSelect(
-        `COUNT(DISTINCT CASE
-        WHEN interaction.type = :meeting
-        THEN cc.client_id
-      END)`,
-        'meeting',
-      )
-      .addSelect(
-        `COUNT(CASE
-        WHEN interaction.type = :call
-        THEN interaction.id
-      END)`,
-        'phoneInteractions',
-      )
-      .addSelect(
-        `COUNT(CASE
-        WHEN interaction.type = :email
-        THEN interaction.id
-      END)`,
-        'emailInteractions',
-      )
-      .addSelect(
-        `COUNT(CASE
-        WHEN interaction.type = :meeting
-        THEN interaction.id
-      END)`,
-        'meetingInteractions',
-      )
-      .from(CampaignClient, 'cc')
-      .leftJoin('cc.interactions', 'interaction')
-      .where('cc.campaign_id = :id', { id })
-      .setParameters({
-        call: InteractionType.CALL,
-        email: InteractionType.EMAIL,
-        meeting: InteractionType.MEETING,
-      })
-      .getRawOne();
-
-    const contactedClients = Number(reachRaw.total);
-    const phone = Number(reachRaw.phone);
-    const email = Number(reachRaw.email);
-    const meeting = Number(reachRaw.visits);
-
-    const percentage =
-      totalClients > 0
-        ? Math.round((contactedClients / totalClients) * 100)
-        : 0;
-
-    const latestResults = new Map<number, CampaignResult>();
-
-    for (const cc of campaign.campaignClients) {
-      const sortedInteractions = [...cc.interactions].sort((a, b) => {
-        const dateA = a.scheduleEntry.startDate?.getTime() ?? 0;
-        const dateB = b.scheduleEntry.startDate?.getTime() ?? 0;
-
-        return dateB - dateA || b.id - a.id;
-      });
-
-      const latestInteraction = sortedInteractions[0];
-
-      if (latestInteraction) {
-        latestResults.set(
-          cc.client.id,
-          latestInteraction.campaignResult ?? CampaignResult.NOT_CONTACTED,
-        );
-      }
-    }
-
-    const results = {
-      positive: 0,
-      pending: 0,
-      negative: 0,
-      notContacted: 0,
-      positivePercentage: 0,
-    };
-
-    for (const cc of campaign.campaignClients) {
-      const result = latestResults.get(cc.client.id);
-
-      if (result === undefined || result === CampaignResult.NOT_CONTACTED) {
-        results.notContacted++;
-        continue;
-      }
-
-      switch (result) {
-        case CampaignResult.POSITIVE:
-          results.positive++;
-          break;
-
-        case CampaignResult.PENDING:
-          results.pending++;
-          break;
-
-        case CampaignResult.NEGATIVE:
-          results.negative++;
-          break;
-      }
-    }
-
-    results.positivePercentage =
-      contactedClients > 0
-        ? Math.round((results.positive / contactedClients) * 100)
-        : 0;
-
-    return {
-      id: campaign.id,
-      name: campaign.name,
-      status: campaign.status,
-      description: campaign.description,
-      startDate: campaign.scheduleEntry?.startDate ?? null,
-      endDate: campaign.scheduleEntry?.endDate ?? null,
-
-      summary: {
-        reach: {
-          total: contactedClients,
-          phone,
-          email,
-          meeting,
-          percentage,
-          phoneInteractions: Number(reachRaw.phoneInteractions),
-          emailInteractions: Number(reachRaw.emailInteractions),
-          meetingInteractions: Number(reachRaw.meetingInteractions),
-        },
-        results,
-      },
-
-      clients: campaign.campaignClients.map((cc) => ({
-        id: cc.id,
-        clientId: cc.client.id,
-        organization: cc.client.organization,
-
-        contacts: cc.client.contacts.map((contact) => ({
-          id: contact.id,
-          name: contact.name,
-          role: contact.role,
-          telephone: contact.telephone,
-          email: contact.email,
-        })),
-
-        interactions: cc.interactions.map((interaction) => ({
-          id: interaction.id,
-          type: interaction.type,
-          subject: interaction.subject,
-          notes: interaction.notes,
-          duration: interaction.duration,
-          startDate: interaction.scheduleEntry?.startDate ?? null,
-          campaignResult: interaction.campaignResult,
-        })),
-      })),
-    };
-  }
-
-  async addClientCampaign(
+  async addCampaignClients(
     campaignId: number,
-    clientId: number,
-  ): Promise<CampaignClient> {
-    return this.dataSource.transaction(async (manager) => {
-      const campaign = await manager.findOneByOrFail(Campaign, {
-        id: campaignId,
+    clientIds: number[],
+  ): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const campaign = await manager.getRepository(Campaign).findOne({
+        where: { id: campaignId },
       });
 
-      const client = await manager.findOneByOrFail(Client, {
-        id: clientId,
+      if (!campaign) {
+        throw new NotFoundException('Campaign not found');
+      }
+
+      const uniqueClientIds = [...new Set(clientIds)];
+
+      const clients = await manager.getRepository(Client).find({
+        where: {
+          id: In(uniqueClientIds),
+        },
       });
 
-      const existing = await manager.findOne(CampaignClient, {
+      if (clients.length !== uniqueClientIds.length) {
+        throw new NotFoundException('One or more clients were not found');
+      }
+
+      const repository = manager.getRepository(CampaignClient);
+
+      const existing = await repository.find({
         where: {
           campaign: { id: campaignId },
-          client: { id: clientId },
+          client: { id: In(uniqueClientIds) },
+        },
+        relations: {
+          client: true,
         },
       });
 
-      if (existing) {
-        throw new ConflictException(
-          'Este cliente ya está asociado a la campaña',
-        );
+      const existingIds = new Set(existing.map((item) => item.client.id));
+
+      const newClients = clients.filter(
+        (client) => !existingIds.has(client.id),
+      );
+
+      const campaignClients = newClients.map((client) =>
+        repository.create({
+          campaign,
+          client,
+        }),
+      );
+
+      if (campaignClients.length) {
+        await repository.save(campaignClients);
       }
-
-      const campaignClient = manager.create(CampaignClient, {
-        campaign,
-        client,
-      });
-
-      return manager.save(CampaignClient, campaignClient);
     });
   }
 

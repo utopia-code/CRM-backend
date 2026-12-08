@@ -51,6 +51,7 @@ export class Interaction {
     type: 'enum',
     enum: CampaignResult,
     default: CampaignResult.NOT_CONTACTED,
+    nullable: true,
   })
   campaignResult?: CampaignResult;
 
@@ -76,6 +77,7 @@ export class Interaction {
     onDelete: 'SET NULL',
     nullable: true,
   })
+  @JoinColumn({ name: 'client_id' })
   client?: Client;
 
   @ManyToOne(
