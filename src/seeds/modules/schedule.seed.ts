@@ -5,6 +5,7 @@ import { ScheduleEntry } from 'src/schedule/entities/schedule-entry.entity';
 
 import { Campaign } from 'src/campaigns/entities/campaign.entity';
 import { Interaction } from 'src/interactions/entities/interaction.entity';
+import { InteractionCategory } from 'src/interactions/enums/interaction-category.enum';
 import { ReminderStatus } from 'src/schedule/enums/reminder-status.enum';
 import { ScheduleType } from 'src/schedule/enums/schedule-type.enum';
 import { Task } from 'src/tasks/entities/task.entity';
@@ -82,7 +83,17 @@ export async function seedSchedule(
    * llamadas, emails, reuniones.
    *
    * No generan avisos.
+   *
+   *  Las interacciones generales utilizan INTERACTION.
+   * Las interacciones de campaña utilizan CAMPAIGN.
    */
+
+  /*
+   * INTERACTIONS
+   *
+  
+   */
+
   for (const interaction of interactions) {
     const startDate = faker.date.recent({
       days: 60,
@@ -98,35 +109,17 @@ export async function seedSchedule(
           1000,
     );
 
+    const isCampaign = interaction.category === InteractionCategory.CAMPAIGN;
+
     const schedule = repo.create({
-      type: ScheduleType.INTERACTION,
+      type: isCampaign ? ScheduleType.CAMPAIGN : ScheduleType.INTERACTION,
+
       title: interaction.subject,
       startDate,
       endDate,
       reminderDate: null,
       reminderStatus: ReminderStatus.COMPLETED,
       interaction,
-    });
-
-    schedules.push(await repo.save(schedule));
-  }
-
-  for (const campaign of campaigns) {
-    const startDate = faker.date.soon({ days: 60 });
-
-    const endDate = faker.date.soon({
-      days: 30,
-      refDate: startDate,
-    });
-
-    const schedule = repo.create({
-      type: ScheduleType.CAMPAIGN,
-      title: campaign.name,
-      startDate,
-      endDate,
-      reminderDate: null,
-      reminderStatus: ReminderStatus.COMPLETED,
-      campaign,
     });
 
     schedules.push(await repo.save(schedule));

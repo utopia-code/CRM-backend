@@ -47,6 +47,8 @@ export async function runSeed(dataSource: DataSource) {
   );
 
   await seedSchedule(dataSource, tasks, interactions, campaigns);
+
+  console.log('✔ Seeds completados correctamente');
 }
 
 async function clearDatabase(dataSource: DataSource): Promise<void> {

@@ -28,6 +28,35 @@ export async function seedInteractions(
 
   const interactions: Interaction[] = [];
 
+  const subjects = [
+    'Primera llamada',
+    'Envío de presupuesto',
+    'Reunión presencial',
+    'Seguimiento comercial',
+    'Presentación de espectáculos',
+    'Negociación económica',
+    'Confirmación de contratación',
+    'Llamada de seguimiento',
+    'Consulta sobre disponibilidad',
+  ];
+
+  const notes = [
+    'Muy interesados.',
+    'Llamar la próxima semana.',
+    'Esperando decisión del pleno.',
+    'Enviar catálogo actualizado.',
+    'Solicitan propuesta económica.',
+    'Posible contratación.',
+  ];
+
+  // --------------------------------------------------
+  // 1. General interacions
+  // --------------------------------------------------
+
+  const generalCategories = Object.values(InteractionCategory).filter(
+    (category) => category !== InteractionCategory.CAMPAIGN,
+  );
+
   for (let i = 0; i < amount; i++) {
     const client = faker.helpers.arrayElement(clients);
 
@@ -40,52 +69,16 @@ export async function seedInteractions(
           }) ?? null)
         : null;
 
-    const campaignClient =
-      campaignClients.length > 0
-        ? (faker.helpers.maybe(
-            () => faker.helpers.arrayElement(campaignClients),
-            { probability: 0.5 },
-          ) ?? null)
-        : null;
-
-    const interactionClient = campaignClient?.client ?? client;
-
     const interaction = repo.create({
-      category: faker.helpers.arrayElement(Object.values(InteractionCategory)),
-
+      category: faker.helpers.arrayElement(generalCategories),
       type: faker.helpers.arrayElement(Object.values(InteractionType)),
-
-      //   subject: faker.lorem.words(5),
-
-      subject: faker.helpers.arrayElement([
-        'Primera llamada',
-        'Envío de presupuesto',
-        'Reunión presencial',
-        'Seguimiento comercial',
-        'Presentación de espectáculos',
-        'Negociación económica',
-        'Confirmación de contratación',
-        'Llamada de seguimiento',
-        'Consulta sobre disponibilidad',
-      ]),
-
-      //   notes: faker.lorem.paragraph(),
-
-      notes: faker.helpers.arrayElement([
-        'Muy interesados.',
-        'Llamar la próxima semana.',
-        'Esperando decisión del pleno.',
-        'Enviar catálogo actualizado.',
-        'Solicitan propuesta económica.',
-        'Posible contratación.',
-      ]),
+      subject: faker.helpers.arrayElement(subjects),
+      notes: faker.helpers.arrayElement(notes),
 
       duration: faker.number.int({
         min: 5,
         max: 120,
       }),
-
-      campaignResult: faker.helpers.arrayElement(Object.values(CampaignResult)),
 
       amount:
         faker.helpers.maybe(
@@ -100,22 +93,67 @@ export async function seedInteractions(
 
       proposalStatus: faker.helpers.arrayElement(Object.values(ProposalStatus)),
 
-      client: interactionClient,
-
+      client,
       task,
+      campaignClient: null,
 
       show:
         faker.helpers.maybe(() => faker.helpers.arrayElement(shows), {
           probability: 0.5,
         }) ?? null,
-
-      campaignClient,
     });
 
     interactions.push(await repo.save(interaction));
   }
 
-  console.log(`✔ ${interactions.length} interacciones`);
+  // --------------------------------------------------
+  // 2. Campaign interactions
+  // --------------------------------------------------
+
+  for (const campaignClient of campaignClients) {
+    const amount = faker.number.int({
+      min: 1,
+      max: 3,
+    });
+
+    for (let i = 0; i < amount; i++) {
+      const interaction = repo.create({
+        category: InteractionCategory.CAMPAIGN,
+
+        type: faker.helpers.arrayElement(Object.values(InteractionType)),
+
+        subject: faker.helpers.arrayElement(subjects),
+        notes: faker.helpers.arrayElement(notes),
+
+        duration: faker.number.int({
+          min: 5,
+          max: 90,
+        }),
+
+        campaignResult: faker.helpers.arrayElement([
+          CampaignResult.POSITIVE,
+          CampaignResult.PENDING,
+          CampaignResult.NEGATIVE,
+        ]),
+
+        client: campaignClient.client,
+        campaignClient,
+
+        task: null,
+
+        show:
+          faker.helpers.maybe(() => faker.helpers.arrayElement(shows), {
+            probability: 0.3,
+          }) ?? null,
+      });
+
+      interactions.push(await repo.save(interaction));
+    }
+  }
+
+  console.log(
+    `✔ ${interactions.length} interacciones (${amount} generales + campaña)`,
+  );
 
   return interactions;
 }

@@ -20,7 +20,7 @@ export async function seedCampaignClients(
 
   for (const campaign of campaigns) {
     const maxClients = Math.min(8, clients.length);
-    const minClients = Math.min(3, maxClients);
+    const minClients = Math.min(4, maxClients);
 
     const amount = faker.number.int({
       min: minClients,
