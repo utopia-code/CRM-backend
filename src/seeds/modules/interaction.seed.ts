@@ -111,6 +111,12 @@ export async function seedInteractions(
   // --------------------------------------------------
 
   for (const campaignClient of campaignClients) {
+    const contacted = faker.datatype.boolean({
+      probability: 0.65,
+    });
+
+    if (!contacted) continue;
+
     const amount = faker.number.int({
       min: 1,
       max: 3,
