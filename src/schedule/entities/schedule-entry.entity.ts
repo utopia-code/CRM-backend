@@ -59,7 +59,7 @@ export class ScheduleEntry {
     onDelete: 'CASCADE',
   })
   @JoinColumn()
-  interaction?: Interaction;
+  interaction?: Interaction | null;
 
   @OneToOne(() => Campaign, (campaign) => campaign.scheduleEntry, {
     nullable: true,

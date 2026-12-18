@@ -44,8 +44,10 @@ export class InteractionsService {
   async findRecentInteractions(): Promise<RecentInteractionDto[]> {
     const rows = await this.interactionRepo
       .createQueryBuilder('interaction')
-      .innerJoin('interaction.scheduleEntry', 'schedule')
+      .leftJoin('interaction.scheduleEntry', 'schedule')
       .leftJoin('interaction.client', 'client')
+      .leftJoin('interaction.campaignClient', 'campaignClient')
+      .leftJoin('campaignClient.campaign', 'campaign')
       .select('interaction.id', 'id')
       .addSelect('interaction.type', 'type')
       .addSelect('interaction.category', 'category')
@@ -53,7 +55,9 @@ export class InteractionsService {
       .addSelect('schedule.startDate', 'startDate')
       .addSelect('client.id', 'clientId')
       .addSelect('client.organization', 'organization')
-      .orderBy('schedule.startDate', 'DESC')
+      .addSelect('campaign.id', 'campaignId')
+      .addSelect('campaign.name', 'campaignName')
+      .orderBy('schedule.startDate', 'DESC', 'NULLS LAST')
       .addOrderBy('interaction.id', 'DESC')
       .limit(15)
       .getRawMany();
@@ -63,9 +67,11 @@ export class InteractionsService {
       type: row.type,
       category: row.category,
       subject: row.subject,
-      startDate: new Date(row.startDate),
+      startDate: row.startDate ? new Date(row.startDate) : null,
       organization: row.organization ?? null,
-      clientId: row.clientId,
+      clientId: row.clientId ? Number(row.clientId) : null,
+      campaignId: row.campaignId ? Number(row.campaignId) : null,
+      campaignName: row.campaignName ?? null,
     }));
   }
 
@@ -199,8 +205,10 @@ export class InteractionsService {
   ): Promise<ClientInteractionsResponseDto> {
     const rows = await this.interactionRepo
       .createQueryBuilder('interaction')
-      .innerJoin('interaction.scheduleEntry', 'schedule')
+      .leftJoin('interaction.scheduleEntry', 'schedule')
       .innerJoin('interaction.client', 'client')
+      .leftJoin('interaction.campaignClient', 'campaignClient')
+      .leftJoin('campaignClient.campaign', 'campaign')
       .select('client.organization', 'organization')
       .addSelect('interaction.id', 'id')
       .addSelect('interaction.type', 'type')
@@ -209,6 +217,8 @@ export class InteractionsService {
       .addSelect('interaction.notes', 'notes')
       .addSelect('interaction.duration', 'duration')
       .addSelect('schedule.startDate', 'startDate')
+      .addSelect('campaign.id', 'campaignId')
+      .addSelect('campaign.name', 'campaignName')
       .where('client.id = :clientId', { clientId })
       // .andWhere('interaction.category != :proposal', {
       //   proposal: InteractionCategory.PROPOSAL,
@@ -216,7 +226,7 @@ export class InteractionsService {
       // // .andWhere('interaction.category = :category', {
       //   category: InteractionCategory.GENERAL,
       // })
-      .orderBy('schedule.startDate', 'DESC')
+      .orderBy('schedule.startDate', 'DESC', 'NULLS LAST')
       .addOrderBy('interaction.id', 'DESC')
       .getRawMany();
 
@@ -227,9 +237,11 @@ export class InteractionsService {
         type: row.type,
         category: row.category,
         subject: row.subject,
-        startDate: new Date(row.startDate),
+        startDate: row.startDate ? new Date(row.startDate) : null,
         notes: row.notes ?? null,
         duration: row.duration == null ? null : Number(row.duration),
+        campaignId: row.campaignId ? Number(row.campaignId) : null,
+        campaignName: row.campaignName ?? null,
       })),
     };
   }

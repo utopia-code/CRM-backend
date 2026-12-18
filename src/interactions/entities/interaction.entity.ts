@@ -98,9 +98,7 @@ export class Interaction {
   })
   task?: Task;
 
-  @OneToOne(() => ScheduleEntry, (scheduleEntry) => scheduleEntry.interaction, {
-    nullable: true,
-  })
+  @OneToOne(() => ScheduleEntry, (scheduleEntry) => scheduleEntry.interaction)
   scheduleEntry?: ScheduleEntry;
 
   @ManyToOne(() => Show, (show) => show.interaction, { nullable: true })

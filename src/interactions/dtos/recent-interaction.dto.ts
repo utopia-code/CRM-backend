@@ -9,4 +9,6 @@ export class RecentInteractionDto {
   startDate: Date;
   organization: string | null;
   clientId: number;
+  campaignId: number | null;
+  campaignName: string | null;
 }

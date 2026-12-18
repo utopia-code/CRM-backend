@@ -11,7 +11,12 @@ export class InteractionDto {
   duration: number | null;
 }
 
+export class ClientInteractionDto extends InteractionDto {
+  campaignId: number | null;
+  campaignName: string | null;
+}
+
 export class ClientInteractionsResponseDto {
   organization: string;
-  interactions: InteractionDto[];
+  interactions: ClientInteractionDto[];
 }
