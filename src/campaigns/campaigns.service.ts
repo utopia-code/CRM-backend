@@ -323,7 +323,8 @@ export class CampaignsService {
       .innerJoinAndSelect('cc.client', 'client')
       .leftJoinAndSelect('client.contacts', 'contact')
       .where('cc.campaign_id = :id', { id })
-      .orderBy('cc.id', 'ASC')
+      .orderBy('client.organization', 'ASC')
+      .addOrderBy('cc.id', 'ASC')
       .addOrderBy('contact.id', 'ASC')
       .getMany();
 
@@ -369,16 +370,21 @@ export class CampaignsService {
       ? await manager
           .createQueryBuilder(Interaction, 'interaction')
           .innerJoin('interaction.client', 'client')
+          .leftJoin('interaction.campaignClient', 'campaignClient')
           .select('client.id', 'clientId')
           .addSelect('COUNT(interaction.id)', 'total')
           .addSelect(
             `COUNT(*) FILTER (
           WHERE interaction.category = :category
+          AND campaignClient.campaign_id = :campaignId
         )`,
             'campaign',
           )
           .where('client.id IN (:...clientIds)', { clientIds })
-          .setParameter('category', InteractionCategory.CAMPAIGN)
+          .setParameters({
+            category: InteractionCategory.CAMPAIGN,
+            campaignId: id,
+          })
           .groupBy('client.id')
           .getRawMany()
       : [];
